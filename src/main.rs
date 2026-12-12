@@ -6,14 +6,14 @@ use std::{
     convert::TryInto,
     env::var,
     fs::File,
-    io::{BufReader, BufRead, Write},
+    io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
     process::Command,
     sync::mpsc,
 };
 use unicode_width::UnicodeWidthStr;
 
-#[cfg(target_family="unix")]
+#[cfg(target_family = "unix")]
 use std::os::unix::process::ExitStatusExt;
 
 const COLOR_MOUNT_PENDING: &str = "";
@@ -47,18 +47,21 @@ impl Cursor {
     /// Make a new Cursor. The given Y coordinate is both the number of rows in
     /// the output and the current Y coordinate.
     pub fn new(max_y: i32) -> Cursor {
-        Cursor { cur_y: max_y, max_y }
+        Cursor {
+            cur_y: max_y,
+            max_y,
+        }
     }
     /// Go to a given row of the output (0-based)
     pub fn go_to(&mut self, y: i32) {
         match y.cmp(&self.cur_y) {
             Ordering::Less => {
                 print!("\x1B[{}A", self.cur_y - y);
-            },
+            }
             Ordering::Equal => (),
             Ordering::Greater => {
                 print!("\x1B[{}B", y - self.cur_y);
-            },
+            }
         }
         self.cur_y = y;
     }
@@ -76,19 +79,23 @@ impl Cursor {
 /// Shorten the given string to fit the given width, and also get only the
 /// first line of it...
 fn shorten(mut s: &str, width: usize) -> &str {
-    if let Some(pos) = s.find("\n") { s = &s[..pos] }
+    if let Some(pos) = s.find("\n") {
+        s = &s[..pos]
+    }
     while UnicodeWidthStr::width(s) > width {
-        let (pos, _) = s.char_indices().rev().next().unwrap();
+        let (pos, _) = s.char_indices().next_back().unwrap();
         s = &s[..pos];
     }
     s
 }
 
 impl Host {
-    pub fn check_and_spawn(&mut self,
-                           remote_path: &Path,
-                           mounts: &HashMap<PathBuf,String>,
-                           tx: &mpsc::Sender<(i32,Status)>) {
+    pub fn check_and_spawn(
+        &mut self,
+        remote_path: &Path,
+        mounts: &HashMap<PathBuf, String>,
+        tx: &mpsc::Sender<(i32, Status)>,
+    ) {
         assert_eq!(self.status, Status::Unknown);
         let at = remote_path.join(&self.local);
         match at.read_dir() {
@@ -98,15 +105,17 @@ impl Host {
                     if wat == &self.remote {
                         self.status = Status::Okay;
                         return;
-                    }
-                    else {
-                        let why = format!("already mounted, but wrong source? \
-                                           {:?}", wat);
+                    } else {
+                        let why = format!(
+                            "already mounted, but wrong source? \
+                                           {:?}",
+                            wat
+                        );
                         self.status = Status::Warned(why);
                         return;
                     }
                 }
-            },
+            }
             Err(x) => {
                 let at = &at;
                 let why = format!("unreadable: {}", x);
@@ -116,19 +125,22 @@ impl Host {
                         .arg("-u")
                         .arg(at)
                         .spawn()
-                        .expect("attempting to unmount a broken \
-                                 remote")
+                        .expect(
+                            "attempting to unmount a broken \
+                                 remote",
+                        )
                         .wait();
-                }
-                else {
+                } else {
                     let _ = Command::new("umount")
                         .arg(at)
                         .spawn()
-                        .expect("attempting to unmount a broken \
-                                 remote")
+                        .expect(
+                            "attempting to unmount a broken \
+                                 remote",
+                        )
                         .wait();
                 }
-            },
+            }
         }
         // Not already mounted. Mount it!
         let remote = self.remote.clone();
@@ -136,17 +148,25 @@ impl Host {
         let y = self.y;
         std::thread::spawn(move || {
             let output = Command::new("sshfs")
-                .arg("-o").arg("ServerAliveCountMax=3")
-                .arg("-o").arg("ServeraliveInterval=10")
+                .arg("-o")
+                .arg("no_contain_symlinks")
+                .arg("-o")
+                .arg("ServerAliveCountMax=3")
+                .arg("-o")
+                .arg("ServeraliveInterval=10")
+                .arg("-o")
+                .arg("BatchMode=yes")
                 .arg(remote)
                 .arg(at)
                 .output()
                 .expect("attempting to run sshfs command");
             if output.status.success() {
                 let _ = tx.send((y, Status::Okay));
-            }
-            else {
-                let _ = tx.send((y, Status::Failed(String::from_utf8_lossy(&output.stderr[..]).to_owned().to_string())));
+            } else {
+                let _ = tx.send((
+                    y,
+                    Status::Failed(String::from_utf8_lossy(&output.stderr[..]).to_string()),
+                ));
             }
         });
         self.status = Status::Pending;
@@ -155,26 +175,24 @@ impl Host {
     pub fn print(&self) {
         match self.status {
             Status::Unknown => println!("{}: ???", self.local),
-            Status::Pending => println!("{}{}{}: ...",
-                                        COLOR_MOUNT_PENDING,
-                                        self.local,
-                                        COLOR_RESET),
-            Status::Warned(ref why) => println!("{}{}{} {}",
-                                                COLOR_MOUNT_WARNED,
-                                                self.local,
-                                                COLOR_RESET,
-                                                shorten(why,
-                                                        77-self.local.len())),
-            Status::Failed(ref why) => println!("{}{}{}: {}",
-                                                COLOR_MOUNT_FAILED,
-                                                self.local,
-                                                COLOR_RESET,
-                                                shorten(why,
-                                                        77-self.local.len())),
-            Status::Okay => println!("{}{}{}: OK ",
-                                     COLOR_MOUNT_OKAY,
-                                     self.local,
-                                     COLOR_RESET),
+            Status::Pending => {
+                println!("{}{}{}: ...", COLOR_MOUNT_PENDING, self.local, COLOR_RESET)
+            }
+            Status::Warned(ref why) => println!(
+                "{}{}{} {}",
+                COLOR_MOUNT_WARNED,
+                self.local,
+                COLOR_RESET,
+                shorten(why, 77 - self.local.len())
+            ),
+            Status::Failed(ref why) => println!(
+                "{}{}{}: {}",
+                COLOR_MOUNT_FAILED,
+                self.local,
+                COLOR_RESET,
+                shorten(why, 77 - self.local.len())
+            ),
+            Status::Okay => println!("{}{}{}: OK ", COLOR_MOUNT_OKAY, self.local, COLOR_RESET),
         }
     }
 }
@@ -183,17 +201,18 @@ fn read_hosts(path: &Path) -> anyhow::Result<Vec<Host>> {
     let mut f = BufReader::new(File::open(path)?);
     let mut buf = String::new();
     let mut ret = Vec::new();
-    let host_regex
-        = Regex::new("^([-A-Za-z0-9_][-A-Za-z0-9_.]*)=(.*)$").unwrap();
+    let host_regex = Regex::new("^([-A-Za-z0-9_][-A-Za-z0-9_.]*)=(.*)$").unwrap();
     while f.read_line(&mut buf)? != 0 {
         let mut line = &buf[..];
         if line.ends_with("\n") {
-            line = &line[..line.len()-1];
+            line = &line[..line.len() - 1];
         }
         if let Some(pos) = line.find('#') {
             line = &line[..pos];
         }
-        if line == "" { continue }
+        if line.is_empty() {
+            continue;
+        }
         if let Some(m) = host_regex.captures(line) {
             ret.push(Host {
                 local: m.get(1).unwrap().as_str().to_owned(),
@@ -201,8 +220,7 @@ fn read_hosts(path: &Path) -> anyhow::Result<Vec<Host>> {
                 y: ret.len().try_into().expect("that's a lotta hosts"),
                 status: Status::Unknown,
             });
-        }
-        else {
+        } else {
             eprintln!("Warning: bad line in {:?}:\n{:?}", path, line);
         }
         buf.clear();
@@ -211,35 +229,46 @@ fn read_hosts(path: &Path) -> anyhow::Result<Vec<Host>> {
     Ok(ret)
 }
 
-fn read_mounts() -> anyhow::Result<HashMap<PathBuf,String>> {
-    let output = Command::new("mount").output()
+fn read_mounts() -> anyhow::Result<HashMap<PathBuf, String>> {
+    let output = Command::new("mount")
+        .output()
         .context("getting output from mount command")?;
     if !output.status.success() {
         let stderr = std::io::stderr();
         let mut stderr = stderr.lock();
         let _ = stderr.write_all(&output.stderr[..]);
         drop(stderr);
-        #[cfg(target_family="unix")]
+        #[cfg(target_family = "unix")]
         if let Some(status) = output.status.code() {
-            return Err(anyhow!("mount exited with code {}, we can't do our \
-                                job.", status));
+            return Err(anyhow!(
+                "mount exited with code {}, we can't do our \
+                                job.",
+                status
+            ));
+        } else if let Some(signal) = output.status.signal() {
+            return Err(anyhow!(
+                "mount exited due to signal {}, we can't do \
+                                our job.",
+                signal
+            ));
+        } else {
+            return Err(anyhow!(
+                "mount exited with an unknown unsuccessful \
+                                status, we can't do our job."
+            ));
         }
-        else if let Some(signal) = output.status.signal() {
-            return Err(anyhow!("mount exited due to signal {}, we can't do \
-                                our job.", signal));
-        }
-        else {
-            return Err(anyhow!("mount exited with an unknown unsuccessful \
-                                status, we can't do our job."));
-        }
-        #[cfg(not(target_family="unix"))]
+        #[cfg(not(target_family = "unix"))]
         if let Some(status) = output.status.code() {
-            return Err(anyhow!("mount exited with status {}, we can't do our \
-                                job.", status));
-        }
-        else {
-            return Err(anyhow!("mount exited with an unknown unsuccessful \
-                                status, we can't do our job."));
+            return Err(anyhow!(
+                "mount exited with status {}, we can't do our \
+                                job.",
+                status
+            ));
+        } else {
+            return Err(anyhow!(
+                "mount exited with an unknown unsuccessful \
+                                status, we can't do our job."
+            ));
         }
     }
     let stdout = String::from_utf8_lossy(&output.stdout[..]);
@@ -270,12 +299,16 @@ fn main() {
         host.print();
     }
     drop(res_tx);
-    let mut cursor = Cursor::new(hosts.len().try_into()
-                                 .expect("that's a lotta hosts"));
+    let mut cursor = Cursor::new(hosts.len().try_into().expect("that's a lotta hosts"));
     while let Ok((y, status)) = res_rx.recv() {
-        let host = y.try_into().ok().and_then(|x: usize| hosts.get_mut(x))
-            .expect("somebody sent something other than an index through the \
-                     channel!");
+        let host = y
+            .try_into()
+            .ok()
+            .and_then(|x: usize| hosts.get_mut(x))
+            .expect(
+                "somebody sent something other than an index through the \
+                     channel!",
+            );
         host.status = status;
         cursor.go_to(host.y);
         host.print();
